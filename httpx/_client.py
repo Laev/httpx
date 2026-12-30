@@ -695,7 +695,7 @@ class Client(BaseClient):
             transport=transport,
         )
         self._mounts: dict[URLPattern, BaseTransport | None] = {
-            URLPattern(key): None
+            URLPattern(key, match_ip_network=proxy is None): None
             if proxy is None
             else self._init_proxy_transport(
                 proxy,
@@ -1410,7 +1410,7 @@ class AsyncClient(BaseClient):
         )
 
         self._mounts: dict[URLPattern, AsyncBaseTransport | None] = {
-            URLPattern(key): None
+            URLPattern(key, match_ip_network=proxy is None): None
             if proxy is None
             else self._init_proxy_transport(
                 proxy,

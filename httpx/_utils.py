@@ -64,10 +64,8 @@ def get_environment_proxies() -> dict[str, str | None]:
             #   NO_PROXY=example.com,::1,localhost,192.168.0.0/16
             if "://" in hostname:
                 mounts[hostname] = None
-            elif is_ipv4_hostname(hostname):
-                mounts[f"all://{hostname}"] = None
-            elif is_ipv6_hostname(hostname):
-                mounts[f"all://[{hostname}]"] = None
+            elif ip_pattern := _ip_proxy_pattern(hostname):
+                mounts[ip_pattern] = None
             elif hostname.lower() == "localhost":
                 mounts[f"all://{hostname}"] = None
             else:
@@ -159,7 +157,7 @@ class URLPattern:
     False
     """
 
-    def __init__(self, pattern: str) -> None:
+    def __init__(self, pattern: str, *, match_ip_network: bool = False) -> None:
         from ._urls import URL
 
         if pattern and ":" not in pattern:
@@ -174,6 +172,9 @@ class URLPattern:
         self.scheme = "" if url.scheme == "all" else url.scheme
         self.host = "" if url.host == "*" else url.host
         self.port = url.port
+        self.ip_network: ipaddress.IPv4Network | ipaddress.IPv6Network | None = None
+        if match_ip_network and url.scheme == "all" and url.path.startswith("/"):
+            self.ip_network = _parse_ip_network(f"{url.host}{url.path}")
         if not url.host or url.host == "*":
             self.host_regex: typing.Pattern[str] | None = None
         elif url.host.startswith("*."):
@@ -192,7 +193,14 @@ class URLPattern:
     def matches(self, other: URL) -> bool:
         if self.scheme and self.scheme != other.scheme:
             return False
-        if (
+        if self.ip_network is not None:
+            try:
+                address = ipaddress.ip_address(other.host)
+            except ValueError:
+                return False
+            if address not in self.ip_network:
+                return False
+        elif (
             self.host
             and self.host_regex is not None
             and not self.host_regex.match(other.host)
@@ -226,17 +234,24 @@ class URLPattern:
         return isinstance(other, URLPattern) and self.pattern == other.pattern
 
 
-def is_ipv4_hostname(hostname: str) -> bool:
+def _parse_ip_network(
+    hostname: str,
+) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
     try:
-        ipaddress.IPv4Address(hostname.split("/")[0])
-    except Exception:
-        return False
-    return True
+        return ipaddress.ip_network(hostname, strict=False)
+    except ValueError:
+        return None
 
 
-def is_ipv6_hostname(hostname: str) -> bool:
-    try:
-        ipaddress.IPv6Address(hostname.split("/")[0])
-    except Exception:
-        return False
-    return True
+def _ip_proxy_pattern(hostname: str) -> str | None:
+    address, separator, prefix = hostname.partition("/")
+    bracketed = re.fullmatch(r"\[([^\]]+)\](:[0-9]+)?", address)
+    if bracketed is not None:
+        address = bracketed[1]
+    port = (bracketed[2] or "") if bracketed is not None else ""
+    network = _parse_ip_network(f"{address}{separator}{prefix}")
+    if isinstance(network, ipaddress.IPv6Network):
+        return f"all://[{address}]{port}{separator}{prefix}"
+    if isinstance(network, ipaddress.IPv4Network) and bracketed is None:
+        return f"all://{hostname}"
+    return None

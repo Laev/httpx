@@ -237,6 +237,36 @@ def test_proxies_environ(monkeypatch, client_class, url, env, expected):
 
 
 @pytest.mark.parametrize(
+    ("no_proxy", "bypass_url", "proxied_url"),
+    [
+        ("::1", "http://[::1]/", "http://[::2]/"),
+        ("[::1]", "http://[::1]/", "http://[::2]/"),
+        ("[::1]:8080", "http://[::1]:8080/", "http://[::1]:8081/"),
+        ("fc00::/7", "http://[fd00::1]/", "http://[fe80::1]/"),
+        ("[fe80::]/10", "http://[fe80::1]/", "http://[fd00::1]/"),
+        ("192.0.2.0/24", "http://192.0.2.1/", "http://198.51.100.1/"),
+        ("https://192.0.2.0/24", "https://192.0.2.0/", "https://192.0.2.1/"),
+        ("localhost, [::1], fc00::/7", "http://localhost/", "https://example.org/"),
+        ("fc00::/7", "http://[fc00::1]/", "https://example.org/"),
+    ],
+)
+@pytest.mark.parametrize("client_class", [httpx.Client, httpx.AsyncClient])
+def test_no_proxy_ip_addresses(
+    monkeypatch, client_class, no_proxy, bypass_url, proxied_url
+):
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.example:7890")
+    monkeypatch.setenv("NO_PROXY", no_proxy)
+
+    client = client_class()
+
+    assert client._transport_for_url(httpx.URL(bypass_url)) is client._transport
+    proxied_transport = client._transport_for_url(httpx.URL(proxied_url))
+    assert proxied_transport._pool._proxy_url == url_to_origin(
+        "http://proxy.example:7890"
+    )
+
+
+@pytest.mark.parametrize(
     ["proxies", "is_valid"],
     [
         ({"http": "http://127.0.0.1"}, False),

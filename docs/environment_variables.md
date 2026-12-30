@@ -36,9 +36,11 @@ python -c "import httpx; httpx.get('http://example.com', trust_env=False)"
 
 ### `NO_PROXY`
 
-Valid values: a comma-separated list of hostnames/urls
+Valid values: a comma-separated list of hostnames, URLs, IP addresses, or CIDR ranges.
 
-`NO_PROXY` disables the proxy for specific urls
+`NO_PROXY` accepts IPv6 addresses with or without brackets, such as `[::1]` or `::1`.
+CIDR ranges such as `fc00::/7` and `192.0.2.0/24` match literal IP addresses only.
+HTTPX does not resolve hostnames to match these ranges.
 
 ```bash
 export HTTP_PROXY=http://my-external-proxy.com:1234
